@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151820">
+<title>CleanPlayer</title>
+<style>
+:root{color-scheme:dark;--bg:#10131a;--panel:#1a202b;--muted:#9ba6b8;--accent:#65ddaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7fb;font:16px system-ui,-apple-system,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px calc(32px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:10px;margin:8px 0 24px}header .logo{font-size:30px;color:var(--accent)}h1{font-size:23px;margin:0} .tag{margin-left:auto;color:var(--accent);font-size:12px;border:1px solid #326b56;border-radius:20px;padding:5px 9px}
+.panel{background:var(--panel);border:1px solid #2b3443;border-radius:16px;padding:16px;margin:14px 0}
+label{display:block;font-size:14px;font-weight:650;margin-bottom:9px}
+input{width:100%;padding:14px;border:1px solid #3b4658;border-radius:10px;background:#111722;color:white;font-size:15px;outline:none}
+input:focus{border-color:var(--accent)}button{border:0;border-radius:10px;padding:13px 16px;background:var(--accent);color:#102018;font-weight:750;font-size:15px;cursor:pointer}
+.actions{display:flex;gap:9px;margin-top:10px}.actions button{flex:1}.secondary{background:#303a49;color:#f5f7fb}
+#status{font-size:13px;color:var(--muted);min-height:20px;margin-top:10px}
+.player{background:#05070a;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+video,iframe{width:100%;height:100%;border:0;background:#000}video{object-fit:contain}iframe{aspect-ratio:16/9}
+.placeholder{text-align:center;color:#8792a4;padding:20px}.placeholder b{display:block;font-size:18px;color:#dce3ed;margin-bottom:6px}
+.note{font-size:13px;line-height:1.6;color:var(--muted)}.note strong{color:#e8edf5}
+.hidden{display:none!important}
+.history{display:flex;flex-direction:column;gap:8px}.history button{text-align:left;background:#252e3c;color:#e8edf5;font-weight:500;overflow-wrap:anywhere}
+footer{font-size:12px;color:#7f8999;text-align:center;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+<header><div class="logo">▶</div><h1>CleanPlayer</h1><span class="tag">BETA</span></header>
+<section class="panel">
+<label for="url">動画ページまたは動画ファイルのURL</label>
+<input id="url" type="url" inputmode="url" autocomplete="url" placeholder="https://example.com/video.mp4">
+<div class="actions">
+<button id="load">読み込む</button>
+<button id="clear" class="secondary">クリア</button>
+</div>
+<div id="status" role="status">URLを貼り付けて「読み込む」を押してください。</div>
+</section>
+<section class="panel">
+<div class="player" id="stage">
+<div class="placeholder"><b>VIDEO PLAYER</b>動画はここに表示されます</div>
+</div>
+<div class="actions">
+<button id="back" class="secondary">プレイヤーをリセット</button>
+<button id="fullscreen" class="secondary">全画面表示</button>
+</div>
+</section>
+<section class="panel">
+<strong>最近使ったURL</strong>
+<div id="history" class="history note" style="margin-top:10px">履歴はまだありません。</div>
+</section>
+<section class="panel note">
+<strong>対応について</strong><br>
+MP4・WebM・Oggは直接再生、HLS（M3U8）は対応ブラウザで再生します。通常の動画ページURLは、サイトが埋め込み表示を許可している場合に限りページ内プレイヤーとして開けます。<br><br>
+<strong>重要：</strong>GitHub Pages上のJavaScriptだけでは、別ドメインのページ内部を自由に読み取れません（ブラウザの同一オリジン/CORS制限）。そのため、任意のサイトから動画ファイルを自動抽出することはできません。ログイン制限・DRM・サイト側の埋め込み禁止も回避しません。
+</section>
+<footer>CleanPlayer · 個人利用向けのシンプルなプレイヤー</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+const $=id=>document.getElementById(id);
+let hls=null;
+function say(t){$("status").textContent=t}
+function cleanStage(){if(hls){hls.destroy();hls=null}$("stage").innerHTML='<div class="placeholder"><b>VIDEO PLAYER</b>動画はここに表示されます</div>'}
+function validUrl(raw){try{const u=new URL(raw);return ["http:","https:"].includes(u.protocol)?u:null}catch{return null}}
+function remember(url){
+ let list=JSON.parse(localStorage.getItem("cp-history")||"[]");
+ list=[url,...list.filter(x=>x!==url)].slice(0,5);
+ localStorage.setItem("cp-history",JSON.stringify(list));renderHistory();
+}
+function renderHistory(){
+ const list=JSON.parse(localStorage.getItem("cp-history")||"[]"), box=$("history");
+ box.innerHTML="";
+ if(!list.length){box.textContent="履歴はまだありません。";return}
+ list.forEach(item=>{const b=document.createElement("button");b.textContent=item;b.onclick=()=>{$("url").value=item;loadUrl()};box.appendChild(b)});
+}
+function loadUrl(){
+ const raw=$("url").value.trim(),u=validUrl(raw);
+ if(!u){say("有効な http:// または https:// のURLを入力してください。");return}
+ cleanStage();remember(u.href);
+ const path=u.pathname.toLowerCase(),isHls=path.endsWith(".m3u8"),isVideo=/\.(mp4|webm|ogv|ogg)(?:$)/i.test(path);
+ if(isHls||isVideo){
+   const v=document.createElement("video");v.controls=true;v.playsInline=true;v.preload="metadata";v.setAttribute("controlsList","nodownload");
+   $("stage").replaceChildren(v);
+   if(isHls && v.canPlayType("application/vnd.apple.mpegurl")){v.src=u.href;say("HLS動画を読み込みました。再生ボタンを押してください。")}
+   else if(isHls && window.Hls && Hls.isSupported()){hls=new Hls();hls.loadSource(u.href);hls.attachMedia(v);hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)say("HLSを読み込めません。URLや配信元のCORS設定を確認してください。")});say("HLS動画を読み込んでいます…")}
+   else if(isVideo){v.src=u.href;say("動画ファイルを読み込みました。再生ボタンを押してください。")}
+   else say("このブラウザではHLSを再生できないか、配信元がアクセスを許可していません。");
+   v.addEventListener("error",()=>say("再生できません。URL、配信元のCORS設定、形式を確認してください。"));
+ }else{
+   const frame=document.createElement("iframe");
+   frame.src=u.href;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;
+   frame.referrerPolicy="strict-origin-when-cross-origin";
+   $("stage").replaceChildren(frame);
+   say("動画ページを埋め込み表示しています。サイトがiframe表示を禁止している場合は開けません。");
+ }
+}
+$("load").addEventListener("click",loadUrl);
+$("url").addEventListener("keydown",e=>{if(e.key==="Enter")loadUrl()});
+$("clear").addEventListener("click",()=>{$("url").value="";cleanStage();say("URLを入力してください。")});
+$("back").addEventListener("click",()=>{cleanStage();say("プレイヤーをリセットしました。")});
+$("fullscreen").addEventListener("click",()=>{const el=$("stage").querySelector("video,iframe")||$("stage");if(el.requestFullscreen)el.requestFullscreen();else say("この環境では全画面表示を開始できません。")});
+renderHistory();
+</script>
+</body>
+</html>
